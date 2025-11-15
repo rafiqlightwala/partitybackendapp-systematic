@@ -102,7 +102,7 @@ app.get("/sessionDetails", async (req, res) => {
     items: [
       {
         quantity: 1,
-        priceId: DEFAULT_VALUES.priceId, // Ensure this is a valid priceId from Paddle
+        priceId: DEFAULT_VALUES.priceId, // Any valid priceId just for preview
       },
     ],
     customerIpAddress: ipAddress,
@@ -115,19 +115,25 @@ app.get("/sessionDetails", async (req, res) => {
     );
 
     // Assuming previewResponse directly gives us the needed details
-    const countryCode = previewResponse.address.countryCode; // Adjust according to actual response structure
-    const priceId = getPriceIdByCountryCode(countryCode);
+    const countryCode = previewResponse.address.countryCode; // Adjust if structure differs
+    const legacyPriceId = getPriceIdByCountryCode(countryCode);
 
-    if (priceId === "Price ID not found for this country") {
-      console.error("Error fetching price ID:", priceId);
+    if (legacyPriceId === "Price ID not found for this country") {
+      console.error("Error fetching legacy price ID:", legacyPriceId);
       return res.json(DEFAULT_VALUES);
     }
 
+    // Map old product price ID → new product price ID
+    const mappedPriceId =
+      LEGACY_TO_NEW_PRICE_IDS[legacyPriceId] || DEFAULT_VALUES.priceId;
+
     // Fetch product pricing information from Paddle using the SDK
-    const priceData = await paddle.prices.get(priceId);
-    const priceAmountUSD = parseFloat(priceData.unitPrice.amount) / 100; // Convert price from cents to USD
+    const priceData = await paddle.prices.get(mappedPriceId);
+    const priceAmountUSD = parseFloat(priceData.unitPrice.amount) / 100; // Convert from cents
+
     res.json({
-      priceId: priceId,
+      priceId: mappedPriceId,        // new product price ID
+      // legacyPriceId,              // uncomment if you want it for debugging
       countryCode: countryCode,
       priceAmount: priceAmountUSD.toFixed(2),
       currencyCode: priceData.unitPrice.currencyCode,
@@ -140,6 +146,7 @@ app.get("/sessionDetails", async (req, res) => {
     res.json(DEFAULT_VALUES);
   }
 });
+
 
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
