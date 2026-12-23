@@ -1,5 +1,6 @@
 const express = require("express");
 const getPriceIdByCountryCode = require("./getPriceIdByCountryCode");
+const { getProduct } = require("./products");
 const axios = require("axios");
 const requestIP = require("request-ip");
 const { Paddle, Environment } = require("@paddle/paddle-node-sdk");
@@ -20,6 +21,7 @@ const paddle = new Paddle(PADDLE_API_KEY, {
 const allowedOrigins = [
   "https://masterclass.razia-aliani.com",
   "https://systematicreview.razia-aliani.com",
+  "https://dataanalysis.razia-aliani.com",
   "https://testingrazia.carrd.co", // Add your other allowed origins here
 ];
 
@@ -34,16 +36,6 @@ app.use(
     },
   })
 );
-// Default values
-const DEFAULT_VALUES = {
-  priceId: "pri_01k9xerjsb01x0cdh62p3wp9nk",
-  priceAmount: "249.99",
-  countryCode: "US",
-  currencyCode: "USD",
-  description: "Program Fee",
-  name: "Price",
-  status: "active",
-};
 
 app.get("/healthcheck", async (req, res) => {
   console.log("Health Check");
@@ -51,6 +43,8 @@ app.get("/healthcheck", async (req, res) => {
 });
 
 app.get("/cd", async (req, res) => {
+  const { defaultValues, priceIds } = getProduct();
+
   try {
     const ipAddress = requestIP.getClientIp(req);
     //const ipAddress = '70.73.116.12'
@@ -62,7 +56,7 @@ app.get("/cd", async (req, res) => {
 
       // Map old product price ID → new product price ID
       const mappedPriceId =
-        LEGACY_TO_NEW_PRICE_IDS[legacyPriceId] || DEFAULT_VALUES.priceId;
+        priceIds[legacyPriceId] || defaultValues.priceId;
 
       try {
         const priceData = await paddle.prices.get(mappedPriceId);
@@ -80,16 +74,23 @@ app.get("/cd", async (req, res) => {
         });
       } catch (paddleError) {
         console.error("Error fetching price data:", paddleError);
-        res.json(DEFAULT_VALUES);
+        res.json(defaultValues);
       }
     }
   } catch (error) {
     console.error("Error in accessing discount API:", error);
-    res.json(DEFAULT_VALUES);
+    res.json(defaultValues);
   }
 });
 
 app.get("/sessionDetails", async (req, res) => {
+  const product = getProduct(req.query.product);
+  if (!product) {
+    // Never fall back to another product's price
+    return res.status(400).json({ message: "Unknown product." });
+  }
+  const { defaultValues, priceIds } = product;
+
   const encodedIp = req.query.clientRef;
   if (!encodedIp) {
     return res.json({ message: "Client reference is required." });
@@ -102,7 +103,7 @@ app.get("/sessionDetails", async (req, res) => {
     items: [
       {
         quantity: 1,
-        priceId: DEFAULT_VALUES.priceId, // Any valid priceId just for preview
+        priceId: defaultValues.priceId, // Any valid priceId just for preview
       },
     ],
     customerIpAddress: ipAddress,
@@ -120,12 +121,12 @@ app.get("/sessionDetails", async (req, res) => {
 
     if (legacyPriceId === "Price ID not found for this country") {
       console.error("Error fetching legacy price ID:", legacyPriceId);
-      return res.json(DEFAULT_VALUES);
+      return res.json(defaultValues);
     }
 
     // Map old product price ID → new product price ID
     const mappedPriceId =
-      LEGACY_TO_NEW_PRICE_IDS[legacyPriceId] || DEFAULT_VALUES.priceId;
+      priceIds[legacyPriceId] || defaultValues.priceId;
 
     // Fetch product pricing information from Paddle using the SDK
     const priceData = await paddle.prices.get(mappedPriceId);
@@ -143,7 +144,7 @@ app.get("/sessionDetails", async (req, res) => {
     });
   } catch (error) {
     console.error("Error in accessing Paddle pricing preview API:", error);
-    res.json(DEFAULT_VALUES);
+    res.json(defaultValues);
   }
 });
 
@@ -151,27 +152,3 @@ app.get("/sessionDetails", async (req, res) => {
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });
-
-// Old/current product price IDs  →  New product price IDs
-const LEGACY_TO_NEW_PRICE_IDS = {
-  // 32% Off
-  pri_01hxqfxzqhyga0nksvzt3szfj7: "pri_01ka4fq7mehdq2mxr0kvfsss24",
-
-  // 50% Off
-  pri_01hx9t4seh3frtq1kye0z4mhny: "pri_01ka4fn3fyfvt6ptf3geqmwja1",
-
-  // 40% Off
-  pri_01hx9t3d83nssfjc4gw78gvf1k: "pri_01k9xgcqd9fp39ty671x9j435s",
-
-  // 20% Off → grouped into "15% & 20%"
-  pri_01hx9t1v0yedtkhwkmqkrj5390: "pri_01k9xgbm2dp0cycpnsr54447m8",
-
-  // 15% Off → grouped into "15% & 20%"
-  pri_01hx9t0htbkgq1vepywm9kd346: "pri_01k9xgbm2dp0cycpnsr54447m8",
-
-  // 10% Off
-  pri_01hx9syvs75meht7cvq6hq075c: "pri_01k9xg7g9e18xbwnxxgnbb5ar1",
-
-  // No Discount
-  pri_01hx95ywm58my98gwa2gbnkpxv: "pri_01k9xerjsb01x0cdh62p3wp9nk",
-};
