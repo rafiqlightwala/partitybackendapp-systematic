@@ -22,6 +22,7 @@ const allowedOrigins = [
   "https://masterclass.razia-aliani.com",
   "https://systematicreview.razia-aliani.com",
   "https://dataanalysis.razia-aliani.com",
+  "https://aidataanalysis.razia-aliani.com",
   "https://testingrazia.carrd.co", // Add your other allowed origins here
 ];
 
